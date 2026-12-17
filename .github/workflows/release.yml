@@ -77,6 +77,8 @@ jobs:
         run: |
           set -euo pipefail
           printf '%s\n' "$VERSION" > VERSION
+          sed -i "s/const APP_VERSION = '[^']*';/const APP_VERSION = '${VERSION}';/" index.html
+          grep -q "const APP_VERSION = '${VERSION}';" index.html
           mkdir -p dist
           zip -j "dist/WeChat-Simulator-${VERSION}.zip" index.html README.md VERSION LICENSE
           unzip -t "dist/WeChat-Simulator-${VERSION}.zip"
@@ -91,7 +93,7 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add VERSION
+          git add VERSION index.html
           git commit -m "chore: release v${VERSION}"
           BUMP_SHA="$(git rev-parse HEAD)"
           git push origin HEAD:main
