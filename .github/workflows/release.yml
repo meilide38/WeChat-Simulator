@@ -57,7 +57,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          zip -j "dist/WeChat-Simulator-${VERSION}.zip" index.html README.md VERSION
+          zip -j "dist/WeChat-Simulator-${VERSION}.zip" index.html README.md VERSION LICENSE
           unzip -t "dist/WeChat-Simulator-${VERSION}.zip"
 
       - name: Create GitHub Release
@@ -70,4 +70,4 @@ jobs:
           gh release create "$TAG" "dist/WeChat-Simulator-${VERSION}.zip" \
             --target "$GITHUB_SHA" \
             --title "WeChat Simulator $TAG" \
-            --notes "Static website release $TAG. This ZIP contains the runnable HTML page, README, and VERSION file. No APK is produced."
+            --notes "Static website release $TAG. This ZIP contains the runnable HTML page, README, VERSION file, and MIT license. No APK is produced."

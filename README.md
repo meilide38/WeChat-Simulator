@@ -4,7 +4,7 @@
   <h1>📱 精装朋友圈 (WeChat Simulator)</h1>
 
   <p>
-    <b>基于 Vue 3 + Tailwind CSS 的高保真微信模拟器（单文件 HTML 版 · V10）</b>
+    <b>基于 Vue 3 + Tailwind CSS 的高保真微信模拟器（单文件 HTML 版 · V10.1.0）</b>
   </p>
   <p>
     内置上帝模式控制台 · 转账/红包 · 朋友圈九宫格 · 深色模式 · 一键导出高清截图
