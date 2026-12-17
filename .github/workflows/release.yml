@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       confirm_release:
-        description: "确认按 VERSION 文件中的版本号创建网页 Release"
+        description: "确认自动递增 Patch 版本并创建网页 Release"
         required: true
         type: boolean
         default: false
@@ -22,52 +22,108 @@ jobs:
     if: inputs.confirm_release == true
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout source
+      - name: Checkout main
         uses: actions/checkout@v4
         with:
+          ref: main
           fetch-depth: 0
 
-      - name: Validate version and prevent duplicate releases
+      - name: Validate branch and calculate next available version
         id: version
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="$(tr -d '[:space:]' < VERSION)"
-          if [[ ! "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+          if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+            echo "::error::Releases can only be started from the main branch."
+            exit 1
+          fi
+          git fetch --force origin main --tags
+          MAIN_SHA="$(git rev-parse origin/main)"
+          if [[ "$MAIN_SHA" != "$GITHUB_SHA" ]]; then
+            echo "::error::main moved after this workflow was requested. Start a new run from the latest main."
+            exit 1
+          fi
+          CURRENT="$(tr -d '[:space:]' < VERSION)"
+          if [[ ! "$CURRENT" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
             echo "::error::VERSION must use MAJOR.MINOR.PATCH, for example 10.1.0"
             exit 1
           fi
-          TAG="v$VERSION"
-          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
-            echo "::error::Tag $TAG already exists; refusing to publish twice."
-            exit 1
-          fi
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "::error::Release $TAG already exists; refusing to publish twice."
-            exit 1
-          fi
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          IFS='.' read -r MAJOR MINOR PATCH <<< "$CURRENT"
+          PATCH=$((10#$PATCH))
+          while true; do
+            PATCH=$((PATCH + 1))
+            CANDIDATE="$MAJOR.$MINOR.$PATCH"
+            TAG="v$CANDIDATE"
+            if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
+              echo "Version $TAG already has a tag; checking the next patch version."
+              continue
+            fi
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              echo "Version $TAG already has a release; checking the next patch version."
+              continue
+            fi
+            break
+          done
+          echo "version=$CANDIDATE" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Next release version: $CANDIDATE"
 
-      - name: Package static website
+      - name: Update VERSION and validate release package
         env:
           VERSION: ${{ steps.version.outputs.version }}
+        shell: bash
         run: |
           set -euo pipefail
+          printf '%s\n' "$VERSION" > VERSION
           mkdir -p dist
           zip -j "dist/WeChat-Simulator-${VERSION}.zip" index.html README.md VERSION LICENSE
           unzip -t "dist/WeChat-Simulator-${VERSION}.zip"
+          unzip -p "dist/WeChat-Simulator-${VERSION}.zip" VERSION | grep -Fx "$VERSION"
+
+      - name: Commit version and push main
+        id: bump
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add VERSION
+          git commit -m "chore: release v${VERSION}"
+          BUMP_SHA="$(git rev-parse HEAD)"
+          git push origin HEAD:main
+          echo "sha=$BUMP_SHA" >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.version.outputs.version }}
           TAG: ${{ steps.version.outputs.tag }}
+          BUMP_SHA: ${{ steps.bump.outputs.sha }}
+        shell: bash
         run: |
           set -euo pipefail
-          gh release create "$TAG" "dist/WeChat-Simulator-${VERSION}.zip" \
-            --target "$GITHUB_SHA" \
+          if gh release create "$TAG" "dist/WeChat-Simulator-${VERSION}.zip" \
+            --target "$BUMP_SHA" \
             --title "WeChat Simulator $TAG" \
-            --notes "Static website release $TAG. This ZIP contains the runnable HTML page, README, VERSION file, and MIT license. No APK is produced."
+            --notes "Static website release $TAG. The VERSION file in main, the tag, this release, and the ZIP all use $VERSION. This ZIP contains the runnable HTML page, README, VERSION file, and MIT license. No APK is produced."; then
+            echo "Published $TAG successfully."
+            exit 0
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG exists despite a CLI error; preserving the published version commit."
+            exit 0
+          fi
+          echo "::error::Release creation failed. Attempting a guarded rollback of the VERSION commit."
+          git fetch origin main
+          REMOTE_MAIN="$(git rev-parse origin/main)"
+          if [[ "$REMOTE_MAIN" == "$BUMP_SHA" ]]; then
+            git push --force-with-lease="refs/heads/main:$BUMP_SHA" origin "$GITHUB_SHA:refs/heads/main"
+            echo "Rolled main back because no release was created."
+          else
+            echo "::error::main has moved; automatic rollback was skipped to avoid overwriting newer commits."
+          fi
+          exit 1
