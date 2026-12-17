@@ -170,6 +170,7 @@
         <input type="file" ref="fileInput" class="hidden" @change="handleFileChange" accept="image/*" :multiple="uploadMultiple">
         <input type="file" ref="jsonInput" class="hidden" @change="handleImportJson" accept="application/json">
         <input type="file" ref="qrImageInput" class="hidden" @change="handleQrImageChange" accept="image/*">
+        <input type="file" ref="qrMerchantAvatarInput" class="hidden" @change="handleQrMerchantAvatarChange" accept="image/*">
 
         <!-- ================= PHONE STAGE ================= -->
         <div ref="phoneFrameRef" :class="['phone-frame relative flex flex-col shrink-0', darkMode ? 'theme-dark' : '']">
@@ -725,10 +726,12 @@
                             <!-- Amount and merchant confirmation -->
                             <div v-if="qrPaymentStage === 'amount'" class="flex-1 flex flex-col gap-4 py-2">
                                 <div class="text-center pt-3">
-                                    <div class="mx-auto w-14 h-14 rounded-full bg-[#07C160] flex items-center justify-center text-white text-2xl">
-                                        <i class="ph-fill ph-storefront"></i>
-                                    </div>
-                                    <div class="mt-3 text-lg font-semibold text-white">向商家付款</div>
+                                    <button type="button" @click="triggerQrMerchantAvatarUpload" class="mx-auto w-16 h-16 rounded-full overflow-hidden bg-[#07C160] flex items-center justify-center text-white text-2xl ring-2 ring-white/25" aria-label="上传商家头像">
+                                        <img v-if="qrMerchantAvatar" :src="qrMerchantAvatar" alt="商家头像" class="w-full h-full object-cover">
+                                        <i v-else class="ph-fill ph-storefront"></i>
+                                    </button>
+                                    <div class="mt-1 text-[10px] text-white/55">点击头像可上传图片</div>
+                                    <div class="mt-2 text-lg font-semibold text-white">向商家付款</div>
                                     <div class="mt-1 text-sm text-white/75">{{ qrMerchantLabel }}</div>
                                     <div class="mt-1 text-[11px] text-amber-200">模拟演示 · 不会发生真实扣款</div>
                                 </div>
@@ -763,8 +766,12 @@
                             <!-- Payment password bottom sheet -->
                             <div v-else-if="qrPaymentStage === 'password'" class="flex-1 min-h-0 flex flex-col justify-between -mx-4 -my-4">
                                 <div class="flex-1 flex flex-col items-center justify-center px-5 text-center">
-                                    <div class="text-xs text-white/60">模拟付款给</div>
-                                    <div class="mt-2 text-lg font-semibold text-white">{{ qrMerchantLabel }}</div>
+                                    <div class="w-16 h-16 rounded-full overflow-hidden bg-[#07C160] flex items-center justify-center text-white text-2xl ring-2 ring-white/20">
+                                        <img v-if="qrMerchantAvatar" :src="qrMerchantAvatar" alt="商家头像" class="w-full h-full object-cover">
+                                        <i v-else class="ph-fill ph-storefront"></i>
+                                    </div>
+                                    <div class="mt-3 text-xs text-white/60">模拟付款给</div>
+                                    <div class="mt-1 text-lg font-semibold text-white">{{ qrMerchantLabel }}</div>
                                     <div class="mt-3 text-3xl font-semibold text-white">¥{{ qrAmount }}</div>
                                     <div class="mt-2 text-[11px] text-amber-200">演示模式 · 不会产生真实交易</div>
                                 </div>
@@ -799,8 +806,14 @@
                                 <div class="w-16 h-16 rounded-full bg-[#07C160] flex items-center justify-center text-white text-4xl"><i class="ph-bold ph-check"></i></div>
                                 <div class="mt-5 text-2xl font-semibold">模拟支付成功</div>
                                 <div class="mt-2 text-xs text-gray-500">本地演示完成 · 非真实交易</div>
-                                <div class="mt-10 w-full text-center">
-                                    <div class="text-sm text-gray-500">{{ qrMerchantLabel }}</div>
+                                <div class="mt-8 flex flex-col items-center">
+                                    <div class="w-16 h-16 rounded-full overflow-hidden bg-[#07C160] flex items-center justify-center text-white text-2xl">
+                                        <img v-if="qrMerchantAvatar" :src="qrMerchantAvatar" alt="商家头像" class="w-full h-full object-cover">
+                                        <i v-else class="ph-fill ph-storefront"></i>
+                                    </div>
+                                    <div class="mt-3 text-sm text-gray-700 font-medium">{{ qrMerchantLabel }}</div>
+                                </div>
+                                <div class="mt-5 w-full text-center">
                                     <div class="mt-3 text-4xl font-semibold">¥{{ qrAmount }}</div>
                                     <div class="mt-4 text-sm text-gray-500">付款方式：{{ qrPaymentMethod }}</div>
                                 </div>
@@ -1138,6 +1151,8 @@
                 // QR scan and local-only simulated payment state.
                 const qrVideoRef = ref(null);
                 const qrImageInput = ref(null);
+                const qrMerchantAvatarInput = ref(null);
+                const qrMerchantAvatar = ref('');
                 const qrCameraActive = ref(false);
                 const qrManualText = ref('');
                 const qrDecodedText = ref('');
@@ -1253,6 +1268,7 @@
                     qrPin.value = '';
                     qrAmount.value = '1.00';
                     qrMerchantLabel.value = '商家信息未识别（演示）';
+                    qrMerchantAvatar.value = '';
                     try {
                         const parsed = new URL(value);
                         const merchant = parsed.searchParams.get('merchant_name')
@@ -1317,6 +1333,31 @@
                 };
 
                 const triggerQrImageUpload = () => qrImageInput.value?.click();
+                const triggerQrMerchantAvatarUpload = () => qrMerchantAvatarInput.value?.click();
+                const handleQrMerchantAvatarChange = (event) => {
+                    const file = event.target.files?.[0];
+                    if (!file) return;
+                    if (!file.type.startsWith('image/')) {
+                        showToast('请选择图片文件');
+                        event.target.value = '';
+                        return;
+                    }
+                    if (file.size > 5 * 1024 * 1024) {
+                        showToast('头像图片不能超过 5 MB');
+                        event.target.value = '';
+                        return;
+                    }
+                    const reader = new FileReader();
+                    reader.onload = (loadEvent) => {
+                        if (typeof loadEvent.target?.result === 'string') {
+                            qrMerchantAvatar.value = loadEvent.target.result;
+                            showToast('商家头像已应用到本次模拟付款');
+                        }
+                    };
+                    reader.onerror = () => showToast('头像读取失败，请重试');
+                    reader.readAsDataURL(file);
+                    event.target.value = '';
+                };
                 const handleQrImageChange = async (event) => {
                     const file = event.target.files?.[0];
                     if (!file) return;
@@ -1413,6 +1454,7 @@
                     qrDecodedText.value = '';
                     qrManualText.value = '';
                     qrMerchantLabel.value = '商家信息未识别（演示）';
+                    qrMerchantAvatar.value = '';
                     qrAmount.value = '1.00';
                     qrPaymentDone.value = false;
                     qrPaymentStage.value = 'amount';
@@ -1830,8 +1872,8 @@
                     activePanel, activeInteractionId, commentInputId, tempComment, hasNewMoment,
                     newMomentContent, newMomentImages, previewImage, commentInputRef, selectedPosterId,
                     phoneFrameRef, fileInput, jsonInput, uploadMultiple,
-                    qrVideoRef, qrImageInput, qrCameraActive, qrManualText, qrDecodedText, qrMerchantLabel, qrAmount, qrPaymentDone, qrPaymentStage, qrPaymentMethod, qrPin, isFullscreen,
-                    startQrCamera, triggerQrImageUpload, handleQrImageChange, parseManualQr, confirmQrPayment, appendQrPin, removeQrPinDigit, finishQrPayment, resetQrScan, toggleFullscreen,
+                    qrVideoRef, qrImageInput, qrMerchantAvatarInput, qrMerchantAvatar, qrCameraActive, qrManualText, qrDecodedText, qrMerchantLabel, qrAmount, qrPaymentDone, qrPaymentStage, qrPaymentMethod, qrPin, isFullscreen,
+                    startQrCamera, triggerQrImageUpload, handleQrImageChange, triggerQrMerchantAvatarUpload, handleQrMerchantAvatarChange, parseManualQr, confirmQrPayment, appendQrPin, removeQrPinDigit, finishQrPayment, resetQrScan, toggleFullscreen,
                     switchTab, goBack, openChat, openPage, createNewChat, createContact, editUnread, openContactDetail,
                     triggerUpload, triggerChatImageUpload, triggerMomentImageUpload, handleFileChange,
                     sendTextMsg, sendVoiceMsg, sendTransferMsg, toggleTransferStatus, insertTimeDivider, insertSystemNotice, editMessageText,
