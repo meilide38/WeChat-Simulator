@@ -1,0 +1,73 @@
+name: Manual Web Release
+
+# 本仓库只保留这一个工作流，请不要新增其他 workflow 文件
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_release:
+        description: "确认按 VERSION 文件中的版本号创建网页 Release"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: manual-web-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: inputs.confirm_release == true
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate version and prevent duplicate releases
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(tr -d '[:space:]' < VERSION)"
+          if [[ ! "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::VERSION must use MAJOR.MINOR.PATCH, for example 10.1.0"
+            exit 1
+          fi
+          TAG="v$VERSION"
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
+            echo "::error::Tag $TAG already exists; refusing to publish twice."
+            exit 1
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::Release $TAG already exists; refusing to publish twice."
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Package static website
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          zip -j "dist/WeChat-Simulator-${VERSION}.zip" index.html README.md VERSION LICENSE
+          unzip -t "dist/WeChat-Simulator-${VERSION}.zip"
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" "dist/WeChat-Simulator-${VERSION}.zip" \
+            --target "$GITHUB_SHA" \
+            --title "WeChat Simulator $TAG" \
+            --notes "Static website release $TAG. This ZIP contains the runnable HTML page, README, VERSION file, and MIT license. No APK is produced."
