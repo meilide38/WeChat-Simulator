@@ -20,7 +20,7 @@
 
 ## 📖 项目简介 (Introduction)
 
-Demo: https://44512c6d.htmlautodeploy.pages.dev
+Demo: https://meilide38.github.io/WeChat-Simulator/
 
 基于 **Vue 3** 和 **Tailwind CSS** 构建的单文件微信 8.0+ 模拟器（**零构建、下载双击即用**），内置 **上帝模式 (God Mode)** 控制台，适合 UI 研究、剧本演示与前端学习。
 
