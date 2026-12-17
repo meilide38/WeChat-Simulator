@@ -25273,6 +25273,59 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
                     toastTimer = setTimeout(() => { toastText.value = ''; }, 1800);
                 };
 
+                // 扫码识别成功提示音：Web Audio 本地合成，不依赖外部音频文件，保持单文件离线可用
+                let audioCtx = null;
+                let lastScanSoundAt = 0;
+                const getAudioCtx = () => {
+                    if (!audioCtx) {
+                        const Ctx = window.AudioContext || window.webkitAudioContext;
+                        if (!Ctx) return null;
+                        try { audioCtx = new Ctx(); } catch { return null; }
+                    }
+                    return audioCtx;
+                };
+                // 浏览器要求音频在用户手势内解锁，需在点击“打开摄像头/上传图片/解析内容”时先调用
+                const unlockAudio = () => {
+                    const ctx = getAudioCtx();
+                    if (!ctx) return;
+                    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+                };
+                const playScanSuccessSound = () => {
+                    const ctx = getAudioCtx();
+                    if (!ctx) return;
+                    const now = performance.now();
+                    if (now - lastScanSoundAt < 600) return;
+                    lastScanSoundAt = now;
+                    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+                    try {
+                        const t = ctx.currentTime + 0.01;
+                        const master = ctx.createGain();
+                        master.gain.setValueAtTime(0.0001, t);
+                        master.gain.exponentialRampToValueAtTime(0.26, t + 0.012);
+                        master.gain.exponentialRampToValueAtTime(0.0001, t + 0.42);
+                        master.connect(ctx.destination);
+                        [
+                            { f: 1568, type: 'sine', g: 1, delay: 0, len: 0.40 },
+                            { f: 3136, type: 'sine', g: 0.32, delay: 0, len: 0.30 },
+                            { f: 2093, type: 'sine', g: 0.42, delay: 0.07, len: 0.34 }
+                        ].forEach(({ f, type, g, delay, len }) => {
+                            const start = t + delay;
+                            const osc = ctx.createOscillator();
+                            const gain = ctx.createGain();
+                            osc.type = type;
+                            osc.frequency.setValueAtTime(f, start);
+                            gain.gain.setValueAtTime(g, start);
+                            gain.gain.exponentialRampToValueAtTime(0.0001, start + len);
+                            osc.connect(gain);
+                            gain.connect(master);
+                            osc.start(start);
+                            osc.stop(start + len + 0.02);
+                        });
+                    } catch {
+                        // 音频播放失败不影响扫码流程
+                    }
+                };
+
                 // Auto-persist to localStorage
                 let saveTimer = null;
                 watch(
@@ -25376,6 +25429,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
                         // Payment QR payloads are often opaque; do not guess merchant or amount.
                     }
                     stopQrCamera();
+                    playScanSuccessSound();
                 };
 
                 const scanQrVideoFrame = () => {
@@ -25398,6 +25452,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
                 };
 
                 const startQrCamera = async () => {
+                    unlockAudio();
                     if (!navigator.mediaDevices?.getUserMedia) {
                         showToast('当前浏览器不支持摄像头，请改用上传二维码图片');
                         return;
@@ -25424,7 +25479,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
                     }
                 };
 
-                const triggerQrImageUpload = () => qrImageInput.value?.click();
+                const triggerQrImageUpload = () => { unlockAudio(); qrImageInput.value?.click(); };
                 const triggerQrMerchantAvatarUpload = () => qrMerchantAvatarInput.value?.click();
                 const handleQrMerchantAvatarChange = (event) => {
                     const file = event.target.files?.[0];
@@ -25489,6 +25544,7 @@ function findAlignmentPattern(matrix, alignmentPatternQuads, topRight, topLeft, 
                 };
 
                 const parseManualQr = () => {
+                    unlockAudio();
                     if (!qrManualText.value.trim()) {
                         showToast('请先粘贴二维码内容');
                         return;
